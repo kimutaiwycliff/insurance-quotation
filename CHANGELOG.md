@@ -5,6 +5,11 @@ commits follow Conventional Commits).
 
 ## [Unreleased]
 
+### Changed: the BrokerOS wordmark links to the landing page (2026-12-10)
+- On sign-in, sign-up, password reset, email verification, two-factor, invitations and the download page,
+  "BrokerOS" (side panel and mobile header) now leads to the landing page. Onboarding's side panel links to
+  `/welcome`, because `/` would send a signed-in user straight back to onboarding.
+
 ### Changed: trial-only pricing (2026-10-21)
 - **No free plan.** Every new agency gets a **14-day trial** of the Agency plan (was 30 days), with no card.
   After it the account is **read-only** until it chooses a plan: everything can still be seen and downloaded,

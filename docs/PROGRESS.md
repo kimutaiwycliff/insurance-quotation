@@ -2,7 +2,13 @@
 
 Read this first when resuming work. Update it at the end of every session (newest entry on top).
 
-## Current state (2026-10-21)
+## Current state (2026-12-10)
+- **In review: BrokerOS wordmark links to the landing page** on `feat/wordmark-home-link`: auth layout (all
+  account pages) and the onboarding side panel (`/welcome`, since `/` loops a signed-in user back to onboarding).
+  `HomeLink` in `components/brand/home-link.tsx`; E2E in `e2e/tests/landing.spec.ts`.
+- Local dev stack was wiped (`down -v`) and rebuilt fresh on 2026-12-10 for owner testing before production.
+
+## Earlier (2026-10-21)
 - **In review: trial-only pricing** on `feat/trial-only-pricing`: Free plan removed, 14-day trial, then
   read-only until paid (migration 0015); founding discount monthly only. API, web, landing page, Android,
   help and docs updated.
