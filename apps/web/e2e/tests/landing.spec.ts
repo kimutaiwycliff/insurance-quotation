@@ -28,3 +28,12 @@ test("signed-out visitors of app pages still go to sign-in", async ({ page }) =>
   await page.goto("/clients");
   await expect(page).toHaveURL(/\/sign-in\?next=%2Fclients/);
 });
+
+for (const path of ["/sign-in", "/sign-up", "/forgot-password"]) {
+  test(`the BrokerOS wordmark on ${path} leads back to the landing page`, async ({ page }) => {
+    await page.goto(path);
+    await page.getByRole("link", { name: "BrokerOS", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Never miss a renewal again." })).toBeVisible();
+  });
+}

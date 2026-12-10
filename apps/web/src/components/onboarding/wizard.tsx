@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
 
+import { HomeLink } from "@/components/brand/home-link";
 import { Seal } from "@/components/brand/seal";
 import { Field, FormError } from "@/components/forms/field";
 import { BrandingEditor } from "@/components/settings/branding-editor";
@@ -144,7 +145,7 @@ export function OnboardingWizard({ step, me, userName }: { step: Step; me: Me | 
   return (
     <div className="grid min-h-dvh lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]">
       <aside className="hidden bg-ink p-12 text-[#f6f7f4] lg:flex lg:flex-col lg:justify-between">
-        <p className="font-heading text-xl font-bold">BrokerOS</p>
+        <HomeLink href="/welcome" className="text-xl" />
         <div>
           <Seal name={agencyName || "Your agency"} size={200} className="mb-8 transition-transform" />
           <p className="font-heading text-3xl leading-tight">{agencyName || `Karibu, ${userName.split(" ")[0]}.`}</p>
