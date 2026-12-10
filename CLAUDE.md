@@ -50,7 +50,7 @@ Current milestone: **R0 and R1.1–R1.5 done: the R1 agent MVP is complete** (CR
 
 ## Layout
 ```
-apps/web/            Next.js 16.3 BFF + UI (pnpm 11): auth screens, onboarding, shell, settings
+apps/web/            Next.js 16.4 BFF + UI (pnpm 11): auth screens, onboarding, shell, settings
 apps/auth/           Better Auth on Hono (Node 24, pnpm 11): users, orgs, 2FA, JWKS
 apps/android/        Native Android app (Kotlin, Jetpack Compose; ADR-0026)
 apps/api/            FastAPI + Procrastinate (Python 3.14, uv)
