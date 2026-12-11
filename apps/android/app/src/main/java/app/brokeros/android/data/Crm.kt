@@ -235,3 +235,9 @@ suspend fun BrokerApi.uploadDocument(start: DocumentStart, bytes: ByteArray, con
 
 suspend fun BrokerApi.downloadUrl(documentId: String): String =
     endpoints.reachable(get<DownloadUrl>("/documents/$documentId/download", mapOf("inline" to true)).url)
+
+@Serializable
+data class IdNumber(@SerialName("id_number") val idNumber: String? = null)
+
+/** The full ID or passport number. A POST because the API records who looked in the audit log. */
+suspend fun BrokerApi.revealIdNumber(clientId: String): String? = action<IdNumber>("/clients/$clientId/id-number").idNumber

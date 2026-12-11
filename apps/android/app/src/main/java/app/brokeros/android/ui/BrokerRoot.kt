@@ -462,13 +462,20 @@ private fun SignedIn(
                             canPay = me.can("premium:write"),
                             onOpenClient = { nav.navigate("client/$it") },
                             onOpenQuote = { nav.navigate("quote/$it") },
+                            canWrite = me.can("client:write"),
+                            seesCommission = me.can("commission:read:all") || me.can("commission:read:own"),
+                            managesCommission = me.can("commission:manage"),
                         )
                     }
                     composable("renewals") {
                         RenewalsScreen(viewModel(factory = viewModelFactory { initializer { RenewalsViewModel(api) } })) { nav.navigate("policy/$it") }
                     }
                     composable("commission") {
-                        CommissionScreen(viewModel(factory = viewModelFactory { initializer { CommissionViewModel(api) } }), api)
+                        CommissionScreen(
+                            viewModel(factory = viewModelFactory { initializer { CommissionViewModel(api, seesReceipts = me.can("commission:read:all")) } }),
+                            api,
+                            canManage = me.can("commission:manage"),
+                        )
                     }
                     composable("invoices") {
                         DocumentsScreen(viewModel(key = "invoices", factory = viewModelFactory { initializer { DocumentsViewModel(api, false) } }), onOpen = { nav.navigate("document/$it") }, onNew = { nav.navigate(newDocumentRoute("invoice")) })

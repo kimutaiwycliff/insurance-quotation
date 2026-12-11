@@ -17,6 +17,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,12 +39,15 @@ import app.brokeros.android.data.AllocationIn
 import app.brokeros.android.data.AppException
 import app.brokeros.android.data.BrokerApi
 import app.brokeros.android.data.CommissionSummary
+import app.brokeros.android.data.Receipt
 import app.brokeros.android.data.ReceiptCreate
 import app.brokeros.android.data.StatementRow
+import app.brokeros.android.data.commissionReceipts
 import app.brokeros.android.data.commissionSummary
 import app.brokeros.android.data.newIdempotencyKey
 import app.brokeros.android.data.recordCommission
 import app.brokeros.android.data.statement
+import app.brokeros.android.data.voidCommissionReceipt
 import app.brokeros.android.ui.components.Choices
 import app.brokeros.android.ui.components.DateField
 import app.brokeros.android.ui.components.Detail
@@ -62,21 +67,32 @@ import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDate
 
-class CommissionViewModel(private val api: BrokerApi) : ViewModel() {
+class CommissionViewModel(private val api: BrokerApi, private val seesReceipts: Boolean = false) : ViewModel() {
     private val _state = MutableStateFlow<Load<CommissionSummary>>(Load.Loading)
     val state = _state.asStateFlow()
+    private val _receipts = MutableStateFlow<List<Receipt>?>(null)
+    val receipts = _receipts.asStateFlow()
 
     init { load() }
 
     fun load() = viewModelScope.launch {
         _state.value = try { Load.Ready(api.commissionSummary()) } catch (e: AppException) { Load.Failed(e.message ?: "Try again.") }
+        val year = (_state.value as? Load.Ready)?.value?.year
+        if (seesReceipts && year != null) {
+            _receipts.value = try { api.commissionReceipts(year) } catch (_: AppException) { null }
+        }
     }
+
+    suspend fun void(id: String, reason: String) { api.voidCommissionReceipt(id, reason); load() }
 }
 
 @Composable
-fun CommissionScreen(viewModel: CommissionViewModel, api: BrokerApi) {
+fun CommissionScreen(viewModel: CommissionViewModel, api: BrokerApi, canManage: Boolean = false) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val receipts by viewModel.receipts.collectAsStateWithLifecycle()
     var recording by remember { mutableStateOf(false) }
+    var voiding by remember { mutableStateOf<Receipt?>(null) }
+    val toast = LocalToast.current
     Loaded(state, onRetry = { viewModel.load() }) { s ->
         FormColumn {
             Text("Commission ${s.year}", style = MaterialTheme.typography.headlineSmall)
@@ -97,6 +113,11 @@ fun CommissionScreen(viewModel: CommissionViewModel, api: BrokerApi) {
                     supportingContent = { Text("Received ${money(i.receivedNet, s.currency)} · owed ${money(i.outstandingNet, s.currency)}") },
                 )
             }
+            receipts?.let { list ->
+                SectionTitle("Received in ${s.year}")
+                if (list.isEmpty()) Text("No commission recorded in ${s.year}.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                list.forEach { r -> ReceiptRow(r, canManage) { voiding = r } }
+            }
             if (s.whtCertificates.isNotEmpty()) SectionTitle("WHT certificates")
             s.whtCertificates.forEach { c ->
                 ListItem(
@@ -107,6 +128,38 @@ fun CommissionScreen(viewModel: CommissionViewModel, api: BrokerApi) {
         }
     }
     if (recording) RecordCommissionSheet(api, onDismiss = { recording = false }) { recording = false; viewModel.load() }
+    voiding?.let { r ->
+        ReasonDialog(
+            title = "Void this receipt",
+            note = "${r.insurerName}, ${money(r.net, r.currency, decimals = true)} on ${Dates.date(r.receivedOn)}. " +
+                "The policies it paid show as owed again; the receipt stays in the history, crossed out.",
+            hint = "e.g. Recorded twice",
+            action = "Void receipt",
+            onDismiss = { voiding = null },
+        ) { reason -> viewModel.void(r.id, reason); voiding = null; toast("Receipt voided") }
+    }
+}
+
+@Composable
+private fun ReceiptRow(r: Receipt, canManage: Boolean, onVoid: () -> Unit) {
+    val voided = r.voidedAt != null
+    val policies = if (r.lines.size == 1) "1 policy" else "${r.lines.size} policies"
+    ListItem(
+        headlineContent = { Text("${r.insurerName} · ${Dates.date(r.receivedOn)}") },
+        supportingContent = {
+            Column {
+                Text(
+                    "${money(r.net, r.currency, decimals = true)} net of ${money(r.wht, r.currency, decimals = true)} WHT",
+                    textDecoration = if (voided) TextDecoration.LineThrough else null,
+                )
+                Text(
+                    listOfNotNull(policies, r.reference, r.whtCertificate?.let { "WHT cert $it" }, if (voided) "Voided: ${r.voidReason ?: ""}" else null).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        trailingContent = if (canManage && !voided) { { TextButton(onClick = onVoid) { Text("Void") } } } else null,
+    )
 }
 
 /** Copy the figures from an insurer's commission statement: pick the insurer, tick the policies paid. */

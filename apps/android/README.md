@@ -11,7 +11,7 @@ the full product.
   - search by name or phone;
   - add and edit, with a warning when the phone, email, KRA PIN or ID matches someone you already have;
   - each client has tabs:
-    - **Overview:** Call, WhatsApp, email and details;
+    - **Overview:** Call, WhatsApp, email and details; show the full ID number (recorded in the audit log);
     - **Timeline:** log calls, visits and WhatsApp chats;
     - **Tasks:** add, edit and tick off;
     - **Documents:** photograph IDs, KRA PINs and logbooks, or pick a file; photos are shrunk to save data;
@@ -34,11 +34,15 @@ the full product.
   - **Policies:**
     - list, search and status filters; add by hand or from a quote;
     - premium, paid and balance; record payments; activate once the insurer confirms;
+    - mark premium you collected as passed on to the insurer; void a wrong payment;
+    - add or change the insurer's policy number; cancel a policy, with a reason;
+    - expected commission (rate and premium before levies), what the insurer has paid and still owes;
     - WhatsApp and email reminders; renewal stage; quote the renewal.
   - **Renewals:** a board by stage (to contact, contacted, quoted, renewed, lost), with WhatsApp, contacted,
     lost (with reason), reopen, and quote renewal.
   - **Commission:** the year's expected, received and outstanding (after WHT), per insurer, WHT certificates,
-    and record commission received from an insurer's statement.
+    and record commission received from an insurer's statement. Receipts for the year are listed and can be
+    voided if recorded by mistake.
 - **More → Money:**
   - **Invoices:** what clients owe, overdue and collected this month; status filters.
     - **Editor:** lines from your saved items or typed in, quantity, discount and tax code.
@@ -47,12 +51,12 @@ the full product.
       credit.
     - **Corrections:** credit notes, void, and KRA eTIMS details.
   - **Sales quotes:** headings and optional extras; send; Create invoice once accepted.
-  - **Payments:** payments received, and M-Pesa payments to match (assign to a client and invoice, or set
+  - **Payments:** payments received (with the receipt PDF), and M-Pesa payments to match (assign to a client and invoice, or set
     aside).
 - **Client pages** also have Quotes, Policies and Billing tabs.
 - **More → Agency:**
   - **Plan & billing:** status, trial, usage against limits; plans by month or year with founding prices;
-    pay by M-Pesa prompt, followed live.
+    pay by M-Pesa prompt, followed live; past payments with their M-Pesa receipts.
   - **Agency profile:** name, KRA PIN, licence and expiry, contacts; renewal and invoice reminder emails;
     eTIMS on or off.
   - **Team:** members and roles; invite colleagues, change roles, remove, cancel invitations (through the

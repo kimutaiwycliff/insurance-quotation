@@ -5,6 +5,16 @@ commits follow Conventional Commits).
 
 ## [Unreleased]
 
+### Added: the Android app matches the web's everyday actions (2026-12-11)
+- **Policies:** mark premium you collected as passed on to the insurer (the "Premiums to pass on" count on the
+  home screen can now be cleared from the phone), void a wrong payment, add or change the policy number,
+  cancel a policy with a reason, and see or set the expected commission with what the insurer has paid.
+- **Commission:** the year's receipts are listed and one recorded by mistake can be voided.
+- **Payments:** each payment opens its receipt PDF.
+- **Clients:** show the full ID number (recorded in the audit log; never stored on the phone).
+- **Plan & billing:** past subscription payments with their M-Pesa receipts.
+- Setup screens stay on the web on purpose (designs, insurers and products, items, numbering, tax, Excel import).
+
 ### Changed: the BrokerOS wordmark links to the landing page (2026-12-10)
 - On sign-in, sign-up, password reset, email verification, two-factor, invitations and the download page,
   "BrokerOS" (side panel and mobile header) now leads to the landing page. Onboarding's side panel links to

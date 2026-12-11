@@ -68,6 +68,7 @@ import app.brokeros.android.data.client
 import app.brokeros.android.data.documents
 import app.brokeros.android.data.downloadUrl
 import app.brokeros.android.data.logActivity
+import app.brokeros.android.data.revealIdNumber
 import app.brokeros.android.data.sendOrQueue
 import app.brokeros.android.data.timeline
 import app.brokeros.android.data.uploadDocument
@@ -198,7 +199,7 @@ fun ClientScreen(
             }
             val ref = ClientRef(client.id, client.displayName, client.phone, client.email)
             when (tab) {
-                "Overview" -> Overview(client, siteUrl, agentName, canEdit, onEdit)
+                "Overview" -> Overview(client, siteUrl, agentName, canEdit, onEdit) { api.revealIdNumber(client.id) }
                 "Timeline" -> TimelineTab(viewModel)
                 "Tasks" -> ClientTasks(viewModel, api)
                 "Quotes" -> ClientQuotes(api, client.id, onOpen = links.onOpenQuote) { links.onNewQuote(ref) }
@@ -211,8 +212,19 @@ fun ClientScreen(
 }
 
 @Composable
-private fun Overview(client: Client, siteUrl: String, agentName: String, canEdit: Boolean, onEdit: () -> Unit) {
+private fun Overview(
+    client: Client,
+    siteUrl: String,
+    agentName: String,
+    canEdit: Boolean,
+    onEdit: () -> Unit,
+    revealId: suspend () -> String?,
+) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val toast = LocalToast.current
+    // Kept only on screen: the full number is never cached or saved on the phone.
+    var fullId by remember(client.id) { mutableStateOf<String?>(null) }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         client.phone?.let { phone ->
             item {
@@ -233,7 +245,14 @@ private fun Overview(client: Client, siteUrl: String, agentName: String, canEdit
             Detail("Other phone", client.altPhone?.let(Phone::display))
             Detail("Email", client.email)
             Detail("KRA PIN", client.kraPin)
-            Detail("ID", client.idType?.let { "${Labels.of(it)}${client.idNumberHint?.let { h -> " ($h)" } ?: ""}" })
+            Detail("ID", client.idType?.let { "${Labels.of(it)}${(fullId ?: client.idNumberHint)?.let { h -> " ($h)" } ?: ""}" })
+            if (client.idNumberHint != null && fullId == null && canEdit) {
+                TextButton(onClick = {
+                    scope.launch {
+                        try { fullId = revealId() ?: run { toast("No ID number saved"); null } } catch (e: AppException) { toast(e.message ?: "Try again.") }
+                    }
+                }) { Text("Show full ID number") }
+            }
             Detail("Date of birth", Dates.date(client.dateOfBirth).ifBlank { null })
             Detail("Occupation", client.occupation)
             Detail("Prefers", client.preferredChannel?.let(Labels::of))
