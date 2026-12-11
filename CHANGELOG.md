@@ -14,6 +14,8 @@ commits follow Conventional Commits).
 - **Clients:** show the full ID number (recorded in the audit log; never stored on the phone).
 - **Plan & billing:** past subscription payments with their M-Pesa receipts.
 - Setup screens stay on the web on purpose (designs, insurers and products, items, numbering, tax, Excel import).
+- **Fixed:** adding a policy by hand in the app failed ("Choose a product, or enter the insurer and class of
+  business") because the form never asked for the class of insurance. It now does.
 
 ### Changed: the BrokerOS wordmark links to the landing page (2026-12-10)
 - On sign-in, sign-up, password reset, email verification, two-factor, invitations and the download page,

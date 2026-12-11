@@ -3,11 +3,14 @@
 Read this first when resuming work. Update it at the end of every session (newest entry on top).
 
 ## Current state (2026-12-11)
-- **Uncommitted on `feat/android-web-parity`: Android matches the web's everyday actions.** A method-aware
+- **Pushed, PR not opened yet: `feat/android-web-parity`: Android matches the web's everyday actions.** A method-aware
   comparison of the API calls the web screens make against the app's found 9 gaps, now added: policy
   cancel, policy number, expected commission (view and set), mark premium passed on, void a policy payment,
   commission receipts list and void, payment receipt PDF, full client ID, subscription payment history.
-  `make android-check` green (55 unit tests, `ParityTest` new). Not yet tried on a device against the stack.
+  `make android-check` green (55 unit tests, `ParityTest` new). All 9 tried on the emulator against the local
+  stack (test agency "Parity Test Agency", parity.test@example.com, local only). Testing also found and fixed:
+  adding a policy by hand failed because the form never asked for the class of insurance; class chips now use
+  the pack's names (Motor PSV, WIBA) in the calculator too.
 - Web-only on purpose: designs/branding, insurers and products, items, numbering, tax, Excel import, sign-up
   and onboarding (the app opens the web). Households, branches, client contacts, audit log and message
   templates exist in the API but neither client uses them.

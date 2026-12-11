@@ -73,6 +73,7 @@ import app.brokeros.android.data.cancelPolicy
 import app.brokeros.android.data.createPolicy
 import app.brokeros.android.data.markRemitted
 import app.brokeros.android.data.newIdempotencyKey
+import app.brokeros.android.data.pack
 import app.brokeros.android.data.policies
 import app.brokeros.android.data.policy
 import app.brokeros.android.data.policyFromQuote
@@ -263,7 +264,7 @@ fun PolicyScreen(
             }
             p.cancelReason?.takeIf { p.status == "cancelled" }?.let { Text("Cancelled: $it", color = MaterialTheme.colorScheme.error) }
             if ((p.unremitted.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).signum() > 0) {
-                Card {
+                Card(Modifier.fillMaxWidth()) {
                     Text(
                         "${money(p.unremitted, p.currency, decimals = true)} you received has not been passed on to ${p.insurerName}. " +
                             "Premium you collect must reach the insurer the same day.",
@@ -415,7 +416,7 @@ private fun CommissionSection(p: Policy, received: StatementRow?, canManage: Boo
     if (c == null) {
         Text("No expected commission yet. Set it to track what the insurer owes you.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
-        Card {
+        Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp)) {
                 Detail("Expected", "${money(c.gross, p.currency, decimals = true)} (${fractionToPercent(c.rate)}%)")
                 Detail("After WHT", money(c.net, p.currency, decimals = true))
@@ -590,6 +591,8 @@ private fun RenewalQuoteDialog(api: BrokerApi, policy: Policy, onDismiss: () -> 
 fun NewPolicyScreen(api: BrokerApi, client: ClientRef?, quote: Quote?, onCreated: (String) -> Unit) {
     var who by remember { mutableStateOf(client ?: quote?.client) }
     var insurer by rememberSaveable { mutableStateOf("") }
+    var classCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var classes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var covered by rememberSaveable { mutableStateOf("") }
     var premium by rememberSaveable { mutableStateOf("") }
     var number by rememberSaveable { mutableStateOf("") }
@@ -608,6 +611,12 @@ fun NewPolicyScreen(api: BrokerApi, client: ClientRef?, quote: Quote?, onCreated
     val toast = LocalToast.current
     val accepted = quote?.optionList?.firstOrNull { it.position == quote.acceptedPosition }
     LaunchedEffect(accepted) { if (accepted != null && paidAmount.isBlank()) paidAmount = accepted.clientTotal }
+    // A policy entered by hand needs its class of business (the API refuses it otherwise).
+    LaunchedEffect(quote) {
+        if (quote == null) {
+            try { classes = api.pack().classes.associate { it.code to it.name } } catch (e: AppException) { error = e.message }
+        }
+    }
 
     FormColumn {
         if (quote != null && accepted != null) {
@@ -615,6 +624,7 @@ fun NewPolicyScreen(api: BrokerApi, client: ClientRef?, quote: Quote?, onCreated
         } else {
             ClientPicker(api, who) { who = it }
             Field("Insurer", insurer, { insurer = it })
+            if (classes.isNotEmpty()) Choices("Class of insurance", classes.keys.toList(), classCode, { classCode = it }, name = { classes[it] ?: Labels.of(it) })
             Field("What is covered", covered, { covered = it }, hint = "e.g. KCB 789C Honda Fit")
             Field("Total premium (KES)", premium, { premium = amountOf(it) }, keyboard = KeyboardType.Decimal)
         }
@@ -634,7 +644,7 @@ fun NewPolicyScreen(api: BrokerApi, client: ClientRef?, quote: Quote?, onCreated
             Checkbox(checked = confirmed, onCheckedChange = { confirmed = it }); Text("The insurer has confirmed cover")
         }
         FormError(error)
-        val ready = start != null && (quote != null || (who != null && insurer.isNotBlank() && covered.isNotBlank() && premium.isNotBlank()))
+        val ready = start != null && (quote != null || (who != null && insurer.isNotBlank() && classCode != null && covered.isNotBlank() && premium.isNotBlank()))
         SubmitButton("Save policy", busy, ready) {
             busy = true
             scope.launch {
@@ -646,7 +656,7 @@ fun NewPolicyScreen(api: BrokerApi, client: ClientRef?, quote: Quote?, onCreated
                         api.createPolicy(
                             PolicyCreate(
                                 clientId = who!!.id, startDate = start.toString(), endDate = end?.toString(), totalPremium = premium,
-                                insurerName = insurer.trim(), description = covered.trim(), policyNumber = number.trim().ifBlank { null },
+                                insurerName = insurer.trim(), classCode = classCode, description = covered.trim(), policyNumber = number.trim().ifBlank { null },
                                 insurerConfirmed = confirmed, payment = payment,
                             ),
                             key,
