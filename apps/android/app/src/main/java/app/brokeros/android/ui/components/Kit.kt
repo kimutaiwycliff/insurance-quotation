@@ -107,7 +107,14 @@ fun Field(
 /** One choice from a few codes, shown with their plain names. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Choices(label: String?, options: List<String>, selected: String?, onSelect: (String?) -> Unit, allowNone: Boolean = false) {
+fun Choices(
+    label: String?,
+    options: List<String>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+    allowNone: Boolean = false,
+    name: (String) -> String = Labels::of,
+) {
     Column {
         label?.let { Text(it, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 4.dp)) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -115,7 +122,7 @@ fun Choices(label: String?, options: List<String>, selected: String?, onSelect: 
                 FilterChip(
                     selected = option == selected,
                     onClick = { onSelect(if (option == selected && allowNone) null else option) },
-                    label = { Text(Labels.of(option)) },
+                    label = { Text(name(option)) },
                 )
             }
         }

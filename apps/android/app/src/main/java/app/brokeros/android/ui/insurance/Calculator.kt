@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.brokeros.android.core.Labels
 import app.brokeros.android.data.AppException
 import app.brokeros.android.data.BrokerApi
 import app.brokeros.android.data.Calculation
@@ -64,7 +65,8 @@ fun ProductPicker(catalogue: Catalogue, classCode: String?, onClass: (String?) -
         Empty("No products yet. Add insurers and products on the web (Settings → Insurers & products).")
         return
     }
-    Choices("Class of insurance", classes.map { it.code }, classCode, onClass)
+    val names = classes.associate { it.code to it.name }
+    Choices("Class of insurance", classes.map { it.code }, classCode, onClass, name = { names[it] ?: Labels.of(it) })
     // Choices shows codes through Labels; class names come from the pack instead.
     classCode?.let { code -> Text(classes.firstOrNull { it.code == code }?.name ?: "", style = MaterialTheme.typography.bodySmall) }
     val inClass = catalogue.products.filter { it.classCode == classCode }
