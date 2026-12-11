@@ -2,7 +2,10 @@ package app.brokeros.android.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 // ---------------------------------------------------------------- insurers, products, premium engine
 
@@ -201,7 +204,22 @@ data class PolicyPayment(
     @SerialName("paid_on") val paidOn: String = "",
     @SerialName("paid_to") val paidTo: String = "",
     val reference: String? = null,
+    @SerialName("remitted_on") val remittedOn: String? = null,
     @SerialName("voided_at") val voidedAt: String? = null,
+    @SerialName("void_reason") val voidReason: String? = null,
+) {
+    /** Premium the agent collected and still has to pass on to the insurer. */
+    val toRemit: Boolean get() = paidTo == "agent" && remittedOn == null && voidedAt == null
+}
+
+/** Commission the insurer is expected to pay on a policy (rate is a fraction, e.g. "0.1"). */
+@Serializable
+data class PolicyCommission(
+    val base: String = "0",
+    val rate: String = "0",
+    val gross: String = "0",
+    val wht: String = "0",
+    val net: String = "0",
 )
 
 @Serializable
@@ -231,7 +249,9 @@ data class Policy(
     @SerialName("renewal_quote_id") val renewalQuoteId: String? = null,
     @SerialName("lost_reason") val lostReason: String? = null,
     @SerialName("quote_id") val quoteId: String? = null,
-    val commission: JsonObject? = null,
+    /** Present only for people allowed to see commission. */
+    val commission: PolicyCommission? = null,
+    @SerialName("cancel_reason") val cancelReason: String? = null,
     val version: Int = 1,
 )
 
@@ -343,6 +363,33 @@ suspend fun BrokerApi.remind(id: String, input: Remind): Reminded = post("/polic
 
 suspend fun BrokerApi.renewalQuote(id: String, input: RenewalQuote): Quote = post("/policies/$id/renewal-quote", input)
 
+@Serializable
+data class Reason(val reason: String)
+
+@Serializable
+data class CommissionIn(val rate: String, val base: String)
+
+@Serializable
+data class RemittedIn(@SerialName("remitted_on") val remittedOn: String, val reference: String? = null)
+
+suspend fun BrokerApi.cancelPolicy(id: String, reason: String): Policy = post("/policies/$id/cancel", Reason(reason))
+
+/** Set or clear the insurer's policy number (null clears it, so the field is sent explicitly). */
+suspend fun BrokerApi.setPolicyNumber(id: String, number: String?, version: Int): Policy =
+    patch<JsonObject, Policy>(
+        "/policies/$id",
+        buildJsonObject { put("policy_number", number?.let(::JsonPrimitive) ?: JsonNull) },
+        "W/\"$version\"",
+    ).value
+
+suspend fun BrokerApi.setPolicyCommission(id: String, input: CommissionIn): Policy = put("/policies/$id/commission", input)
+
+suspend fun BrokerApi.markRemitted(policyId: String, paymentId: String, input: RemittedIn): Policy =
+    post("/policies/$policyId/payments/$paymentId/remitted", input)
+
+suspend fun BrokerApi.voidPolicyPayment(policyId: String, paymentId: String, reason: String): Policy =
+    post("/policies/$policyId/payments/$paymentId/void", Reason(reason))
+
 suspend fun BrokerApi.renewals(windowDays: Int = 60): RenewalBoard = get("/renewals", mapOf("window_days" to windowDays))
 
 // ---------------------------------------------------------------- commission
@@ -409,11 +456,27 @@ data class ReceiptCreate(
 )
 
 @Serializable
-data class Receipt(val id: String, @SerialName("insurer_name") val insurerName: String, val net: String = "0", val currency: String = "KES")
+data class Receipt(
+    val id: String,
+    @SerialName("insurer_name") val insurerName: String,
+    @SerialName("received_on") val receivedOn: String = "",
+    val net: String = "0",
+    val wht: String = "0",
+    val currency: String = "KES",
+    val reference: String? = null,
+    @SerialName("wht_certificate") val whtCertificate: String? = null,
+    val lines: List<JsonObject> = emptyList(),
+    @SerialName("voided_at") val voidedAt: String? = null,
+    @SerialName("void_reason") val voidReason: String? = null,
+)
 
 suspend fun BrokerApi.commissionSummary(year: Int? = null): CommissionSummary = get("/commissions/summary", mapOf("year" to year))
 
-suspend fun BrokerApi.statement(insurer: String? = null, outstanding: Boolean = true): Statement =
-    get("/commissions/statement", mapOf("insurer" to insurer, "outstanding" to outstanding))
+suspend fun BrokerApi.statement(insurer: String? = null, outstanding: Boolean = true, policyId: String? = null): Statement =
+    get("/commissions/statement", mapOf("insurer" to insurer, "outstanding" to outstanding, "policy_id" to policyId))
 
 suspend fun BrokerApi.recordCommission(input: ReceiptCreate, key: String): Receipt = post("/commission-receipts", input, key)
+
+suspend fun BrokerApi.commissionReceipts(year: Int? = null): List<Receipt> = get("/commission-receipts", mapOf("year" to year, "limit" to 200))
+
+suspend fun BrokerApi.voidCommissionReceipt(id: String, reason: String): Receipt = post("/commission-receipts/$id/void", Reason(reason))

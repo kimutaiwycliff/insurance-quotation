@@ -319,3 +319,6 @@ suspend fun BrokerApi.unmatched(): List<MpesaTransaction> = get("/mpesa/transact
 suspend fun BrokerApi.matchTransaction(id: String, input: MatchIn): MpesaTransaction = post("/mpesa/transactions/$id/match", input)
 
 suspend fun BrokerApi.ignoreTransaction(id: String, reason: String): MpesaTransaction = post("/mpesa/transactions/$id/ignore", IgnoreIn(reason))
+
+/** A link to the payment's receipt PDF (rendered on first request). */
+suspend fun BrokerApi.paymentReceiptUrl(id: String): String = endpoints.reachable(get<DownloadUrl>("/payments/$id/receipt").url)

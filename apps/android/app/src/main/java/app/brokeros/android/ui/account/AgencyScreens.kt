@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
@@ -62,6 +63,7 @@ import app.brokeros.android.data.plans
 import app.brokeros.android.data.roles
 import app.brokeros.android.data.subscription
 import app.brokeros.android.data.subscriptionPayment
+import app.brokeros.android.data.subscriptionPayments
 import app.brokeros.android.data.updateOrganization
 import app.brokeros.android.ui.components.Choices
 import app.brokeros.android.ui.components.DateField
@@ -90,12 +92,32 @@ class PlanViewModel(private val api: BrokerApi) : ViewModel() {
 
     init { load() }
 
+    private val _history = MutableStateFlow<List<SubscriptionPayment>>(emptyList())
+    val history = _history.asStateFlow()
+
     fun load() = viewModelScope.launch {
         _state.value = try { Load.Ready(api.subscription() to api.plans()) } catch (e: AppException) { Load.Failed(e.message ?: "Try again.") }
+        _history.value = try { api.subscriptionPayments() } catch (_: AppException) { emptyList() }
     }
 
     suspend fun checkout(plan: String, cycle: String, phone: String) = api.checkout(Checkout(plan, cycle, phone))
     suspend fun payment(id: String) = api.subscriptionPayment(id)
+}
+
+@Composable
+private fun SubscriptionPaymentRow(p: SubscriptionPayment) {
+    val period = if (p.periodStart != null && p.periodEnd != null) "${Dates.date(p.periodStart)} to ${Dates.date(p.periodEnd)}" else null
+    ListItem(
+        headlineContent = { Text("${money(p.amount, "KES")} · ${Labels.of(p.plan)}, ${p.billingCycle}") },
+        supportingContent = { Text(listOfNotNull(Dates.date(p.createdAt).ifBlank { null }, period).joinToString(" · ")) },
+        trailingContent = {
+            Text(
+                if (p.status == "paid") p.receipt ?: "Paid" else Labels.of(p.status),
+                style = MaterialTheme.typography.labelMedium,
+                fontFamily = if (p.status == "paid") FontFamily.Monospace else null,
+            )
+        },
+    )
 }
 
 private val FEATURE_NAMES = mapOf(
@@ -108,6 +130,7 @@ private val FEATURE_NAMES = mapOf(
 @Composable
 fun PlanScreen(viewModel: PlanViewModel, canPay: Boolean, onPaid: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
     var cycle by rememberSaveable { mutableStateOf("monthly") }
     var paying by remember { mutableStateOf<Plan?>(null) }
     Loaded(state, onRetry = { viewModel.load() }) { (sub, plans) ->
@@ -153,6 +176,10 @@ fun PlanScreen(viewModel: PlanViewModel, canPay: Boolean, onPaid: () -> Unit) {
                 }
             }
             if (!canPay) Text("Only the owner or an admin can pay for the plan.", style = MaterialTheme.typography.bodySmall)
+            if (history.isNotEmpty()) {
+                SectionTitle("Payments")
+                history.forEach { p -> SubscriptionPaymentRow(p) }
+            }
         }
     }
     paying?.let { plan -> CheckoutDialog(viewModel, plan, cycle, onDismiss = { paying = null }, onPaid = { paying = null; viewModel.load(); onPaid() }) }

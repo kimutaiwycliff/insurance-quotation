@@ -18,8 +18,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,6 +38,7 @@ import app.brokeros.android.data.ReceivedPayment
 import app.brokeros.android.data.account
 import app.brokeros.android.data.ignoreTransaction
 import app.brokeros.android.data.matchTransaction
+import app.brokeros.android.data.paymentReceiptUrl
 import app.brokeros.android.data.payments
 import app.brokeros.android.data.unmatched
 import app.brokeros.android.ui.components.ClientPicker
@@ -45,6 +48,7 @@ import app.brokeros.android.ui.components.Load
 import app.brokeros.android.ui.components.Loaded
 import app.brokeros.android.ui.components.LocalToast
 import app.brokeros.android.ui.components.SectionTitle
+import app.brokeros.android.ui.components.open
 import app.brokeros.android.ui.home.money
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,6 +71,7 @@ class PaymentsViewModel(private val api: BrokerApi) : ViewModel() {
     suspend fun openInvoices(clientId: String): List<BillingSummaryRow> = api.account(clientId).openInvoices
     suspend fun match(t: MpesaTransaction, clientId: String, invoiceId: String?) { api.matchTransaction(t.id, MatchIn(clientId, invoiceId)); load() }
     suspend fun ignore(t: MpesaTransaction, reason: String) { api.ignoreTransaction(t.id, reason); load() }
+    suspend fun receiptUrl(paymentId: String): String = api.paymentReceiptUrl(paymentId)
 }
 
 @Composable
@@ -75,6 +80,8 @@ fun PaymentsScreen(viewModel: PaymentsViewModel, api: BrokerApi) {
     var matching by remember { mutableStateOf<MpesaTransaction?>(null) }
     var ignoring by remember { mutableStateOf<MpesaTransaction?>(null) }
     val toast = LocalToast.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     PullToRefreshBox(isRefreshing = state is Load.Loading, onRefresh = { viewModel.load() }, modifier = Modifier.fillMaxSize()) {
         Loaded(state, onRetry = { viewModel.load() }) { s ->
             LazyColumn(Modifier.fillMaxSize()) {
@@ -100,6 +107,13 @@ fun PaymentsScreen(viewModel: PaymentsViewModel, api: BrokerApi) {
                         supportingContent = {
                             Text(listOfNotNull(p.number, Labels.of(p.method), p.reference, Dates.date(p.receivedOn),
                                 p.unallocated.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }?.let { "${money(p.unallocated, p.currency)} kept as credit" }).joinToString(" · "))
+                        },
+                        trailingContent = {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    try { context.open(viewModel.receiptUrl(p.id)) } catch (e: AppException) { toast(e.message ?: "Try again.") }
+                                }
+                            }) { Text("Receipt") }
                         },
                     )
                     HorizontalDivider()

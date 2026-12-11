@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,18 +54,24 @@ import app.brokeros.android.data.Activate
 import app.brokeros.android.data.AppException
 import app.brokeros.android.data.BrokerApi
 import app.brokeros.android.data.ClientRef
+import app.brokeros.android.data.CommissionIn
 import app.brokeros.android.data.FromQuote
 import app.brokeros.android.data.PaymentIn
 import app.brokeros.android.data.Policy
 import app.brokeros.android.data.PolicyCreate
+import app.brokeros.android.data.PolicyPayment
 import app.brokeros.android.data.PolicySummary
 import app.brokeros.android.data.Quote
 import app.brokeros.android.data.Remind
 import app.brokeros.android.data.RenewalQuote
+import app.brokeros.android.data.RemittedIn
 import app.brokeros.android.data.RenewalUpdate
 import app.brokeros.android.data.Risk
+import app.brokeros.android.data.StatementRow
 import app.brokeros.android.data.activatePolicy
+import app.brokeros.android.data.cancelPolicy
 import app.brokeros.android.data.createPolicy
+import app.brokeros.android.data.markRemitted
 import app.brokeros.android.data.newIdempotencyKey
 import app.brokeros.android.data.policies
 import app.brokeros.android.data.policy
@@ -73,6 +80,10 @@ import app.brokeros.android.data.recordPolicyPayment
 import app.brokeros.android.data.remind
 import app.brokeros.android.data.renewalQuote
 import app.brokeros.android.data.renewalStage
+import app.brokeros.android.data.setPolicyCommission
+import app.brokeros.android.data.setPolicyNumber
+import app.brokeros.android.data.statement
+import app.brokeros.android.data.voidPolicyPayment
 import app.brokeros.android.ui.components.Choices
 import app.brokeros.android.ui.components.ClientPicker
 import app.brokeros.android.ui.components.DateField
@@ -188,11 +199,51 @@ class PolicyViewModel(private val api: BrokerApi, val id: String) : ViewModel() 
     suspend fun remindEmail(): String? = api.remind(id, Remind("email")).emailedTo
     suspend fun renewalQuote(productIds: List<String>, sumInsured: String?): String =
         api.renewalQuote(id, RenewalQuote(productIds, Risk(sumInsured = sumInsured, renewal = true))).id
+    suspend fun cancel(reason: String) { _state.value = Load.Ready(api.cancelPolicy(id, reason)) }
+    suspend fun setNumber(number: String?, version: Int) { _state.value = Load.Ready(api.setPolicyNumber(id, number, version)) }
+    suspend fun setCommission(input: CommissionIn) { _state.value = Load.Ready(api.setPolicyCommission(id, input)); loadCommission() }
+    suspend fun remitted(paymentId: String) {
+        _state.value = Load.Ready(api.markRemitted(id, paymentId, RemittedIn(LocalDate.now().toString())))
+    }
+    suspend fun voidPayment(paymentId: String, reason: String) { _state.value = Load.Ready(api.voidPolicyPayment(id, paymentId, reason)) }
+
+    /** What the insurer has paid and still owes on this policy (null until loaded, or without commission access). */
+    private val _commission = MutableStateFlow<StatementRow?>(null)
+    val commission = _commission.asStateFlow()
+    fun loadCommission() = viewModelScope.launch {
+        _commission.value = try { api.statement(outstanding = false, policyId = id).rows.firstOrNull() } catch (_: AppException) { null }
+    }
+}
+
+/** "0.1" -> "10", "0.125" -> "12.5". */
+internal fun fractionToPercent(fraction: String): String =
+    fraction.toBigDecimalOrNull()?.movePointRight(2)?.stripTrailingZeros()?.toPlainString() ?: ""
+
+/** "10" -> "0.1"; null when it is not a rate between 0 and 100. */
+internal fun percentToFraction(percent: String): String? {
+    val p = percent.trim().toBigDecimalOrNull() ?: return null
+    if (p.signum() < 0 || p > java.math.BigDecimal(100)) return null
+    return p.movePointLeft(2).stripTrailingZeros().toPlainString()
 }
 
 @Composable
-fun PolicyScreen(viewModel: PolicyViewModel, api: BrokerApi, canPay: Boolean, onOpenClient: (String) -> Unit, onOpenQuote: (String) -> Unit) {
+fun PolicyScreen(
+    viewModel: PolicyViewModel,
+    api: BrokerApi,
+    canPay: Boolean,
+    onOpenClient: (String) -> Unit,
+    onOpenQuote: (String) -> Unit,
+    canWrite: Boolean = false,
+    seesCommission: Boolean = false,
+    managesCommission: Boolean = false,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val received by viewModel.commission.collectAsStateWithLifecycle()
+    LaunchedEffect(seesCommission) { if (seesCommission) viewModel.loadCommission() }
+    var cancelling by remember { mutableStateOf(false) }
+    var numbering by remember { mutableStateOf(false) }
+    var commissioning by remember { mutableStateOf(false) }
+    var voiding by remember { mutableStateOf<PolicyPayment?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val toast = LocalToast.current
@@ -206,7 +257,22 @@ fun PolicyScreen(viewModel: PolicyViewModel, api: BrokerApi, canPay: Boolean, on
         FormColumn {
             Text(p.description, style = MaterialTheme.typography.headlineSmall)
             Text(listOfNotNull(Labels.of(p.status), p.policyNumber, p.insurerName).joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { onOpenClient(p.client.id) }) { Text(p.client.displayName) }
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onOpenClient(p.client.id) }) { Text(p.client.displayName) }
+                if (canWrite) TextButton(onClick = { numbering = true }) { Text(if (p.policyNumber == null) "Add policy number" else "Change policy number") }
+            }
+            p.cancelReason?.takeIf { p.status == "cancelled" }?.let { Text("Cancelled: $it", color = MaterialTheme.colorScheme.error) }
+            if ((p.unremitted.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).signum() > 0) {
+                Card {
+                    Text(
+                        "${money(p.unremitted, p.currency, decimals = true)} you received has not been passed on to ${p.insurerName}. " +
+                            "Premium you collect must reach the insurer the same day.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(14.dp),
+                    )
+                }
+            }
             Card {
                 Column(Modifier.padding(14.dp)) {
                     Detail("Cover", "${Dates.date(p.startDate)} to ${Dates.date(p.endDate)} (ends ${Dates.relative(p.endDate)})")
@@ -221,7 +287,7 @@ fun PolicyScreen(viewModel: PolicyViewModel, api: BrokerApi, canPay: Boolean, on
             if (p.status == "pending") {
                 Button(onClick = { act("Policy active") { viewModel.activate() } }, modifier = Modifier.fillMaxWidth()) { Text("Insurer confirmed: make active") }
             }
-            if (canPay && (p.balance.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).signum() > 0) {
+            if (canPay && p.status != "cancelled" && (p.balance.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO).signum() > 0) {
                 Button(onClick = { paying = true }, modifier = Modifier.fillMaxWidth()) { Text("Record payment") }
             }
             SectionTitle("Renewal: ${Labels.of(p.renewalStage)}")
@@ -244,13 +310,49 @@ fun PolicyScreen(viewModel: PolicyViewModel, api: BrokerApi, canPay: Boolean, on
             if (p.payments.isNotEmpty()) {
                 SectionTitle("Payments")
                 p.payments.forEach { pay ->
-                    ListItem(
-                        headlineContent = { Text(money(pay.amount, pay.currency, decimals = true) + if (pay.voidedAt != null) " (voided)" else "") },
-                        supportingContent = { Text(listOfNotNull(Dates.date(pay.paidOn), Labels.of(pay.method), pay.reference, "paid to ${pay.paidTo}").joinToString(" · ")) },
+                    PolicyPaymentRow(
+                        pay,
+                        canPay = canPay,
+                        onRemitted = { act("Marked as passed on") { viewModel.remitted(pay.id) } },
+                        onVoid = { voiding = pay },
                     )
                 }
             }
             p.notes?.let { Detail("Notes", it) }
+            if (seesCommission || managesCommission) {
+                CommissionSection(p, received, managesCommission) { commissioning = true }
+            }
+            if (canWrite && p.status != "cancelled") {
+                TextButton(onClick = { cancelling = true }) { Text("Cancel policy", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+        if (cancelling) {
+            ReasonDialog(
+                title = "Cancel this policy",
+                note = "Record why. Refunds are handled with the insurer.",
+                hint = "e.g. Client sold the car",
+                action = "Cancel policy",
+                onDismiss = { cancelling = false },
+            ) { reason -> viewModel.cancel(reason); cancelling = false; toast("Policy cancelled") }
+        }
+        voiding?.let { pay ->
+            ReasonDialog(
+                title = "Void this payment",
+                note = "${money(pay.amount, pay.currency, decimals = true)} on ${Dates.date(pay.paidOn)}. It stays in the history, crossed out.",
+                hint = "e.g. Entered on the wrong policy",
+                action = "Void payment",
+                onDismiss = { voiding = null },
+            ) { reason -> viewModel.voidPayment(pay.id, reason); voiding = null; toast("Payment voided") }
+        }
+        if (numbering) {
+            PolicyNumberDialog(p.policyNumber, onDismiss = { numbering = false }) { number ->
+                viewModel.setNumber(number, p.version); numbering = false; toast("Saved")
+            }
+        }
+        if (commissioning) {
+            CommissionDialog(p, onDismiss = { commissioning = false }) { input ->
+                viewModel.setCommission(input); commissioning = false; toast("Commission saved")
+            }
         }
         if (paying) PaymentDialog(p.balance, onDismiss = { paying = false }) { input -> viewModel.pay(input); paying = false; toast("Payment recorded") }
         if (losing) {
@@ -272,6 +374,144 @@ fun PolicyScreen(viewModel: PolicyViewModel, api: BrokerApi, canPay: Boolean, on
             }
         }
     }
+}
+
+@Composable
+private fun PolicyPaymentRow(pay: PolicyPayment, canPay: Boolean, onRemitted: () -> Unit, onVoid: () -> Unit) {
+    val voided = pay.voidedAt != null
+    val where = when {
+        voided -> "Voided: ${pay.voidReason ?: ""}"
+        pay.paidTo == "insurer" -> "To the insurer"
+        pay.remittedOn != null -> "Passed on ${Dates.date(pay.remittedOn)}"
+        else -> "Pass on to the insurer today"
+    }
+    ListItem(
+        headlineContent = {
+            Text(
+                money(pay.amount, pay.currency, decimals = true),
+                textDecoration = if (voided) TextDecoration.LineThrough else null,
+                color = if (voided) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        supportingContent = {
+            Column {
+                Text(listOfNotNull(Dates.date(pay.paidOn), Labels.of(pay.method), pay.reference).joinToString(" · "))
+                Text(where, color = if (pay.toRemit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                if (canPay && !voided) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (pay.toRemit) OutlinedButton(onClick = onRemitted) { Text("Passed on") }
+                        TextButton(onClick = onVoid) { Text("Void") }
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun CommissionSection(p: Policy, received: StatementRow?, canManage: Boolean, onEdit: () -> Unit) {
+    SectionTitle("Commission")
+    val c = p.commission
+    if (c == null) {
+        Text("No expected commission yet. Set it to track what the insurer owes you.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        Card {
+            Column(Modifier.padding(14.dp)) {
+                Detail("Expected", "${money(c.gross, p.currency, decimals = true)} (${fractionToPercent(c.rate)}%)")
+                Detail("After WHT", money(c.net, p.currency, decimals = true))
+                received?.let {
+                    Detail("Received", money(it.received.net, p.currency, decimals = true))
+                    Detail("Still owed", money(it.outstanding.net, p.currency, decimals = true))
+                }
+            }
+        }
+    }
+    if (canManage) OutlinedButton(onClick = onEdit) { Text(if (c == null) "Set expected commission" else "Change commission") }
+}
+
+@Composable
+private fun CommissionDialog(p: Policy, onDismiss: () -> Unit, onSave: suspend (CommissionIn) -> Unit) {
+    var rate by remember { mutableStateOf(p.commission?.rate?.let(::fractionToPercent) ?: "") }
+    var base by remember { mutableStateOf(p.commission?.base ?: "") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val fraction = percentToFraction(rate)
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Expected commission") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("The rate the insurer pays you, on the premium before levies and stamp duty. Withholding tax is worked out for you.")
+                Field("Rate (%)", rate, { rate = it.filter { ch -> ch.isDigit() || ch == '.' } }, keyboard = KeyboardType.Decimal)
+                Field("Premium before levies (${p.currency})", base, { base = amountOf(it) }, keyboard = KeyboardType.Decimal)
+                FormError(error)
+            }
+        },
+        confirmButton = {
+            SubmitButton("Save", busy, fraction != null && base.isNotBlank()) {
+                busy = true
+                scope.launch { try { onSave(CommissionIn(fraction!!, base)) } catch (e: AppException) { error = e.message } finally { busy = false } }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun PolicyNumberDialog(current: String?, onDismiss: () -> Unit, onSave: suspend (String?) -> Unit) {
+    var number by remember { mutableStateOf(current ?: "") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Insurer's policy number") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("As printed on the insurer's schedule or certificate.")
+                Field("Policy number", number, { number = it })
+                FormError(error)
+            }
+        },
+        confirmButton = {
+            SubmitButton("Save", busy, true) {
+                busy = true
+                scope.launch { try { onSave(number.trim().ifBlank { null }) } catch (e: AppException) { error = e.message } finally { busy = false } }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
+    )
+}
+
+/** Asks why before a correction that stays on the record (cancel, void). */
+@Composable
+fun ReasonDialog(title: String, note: String, hint: String, action: String, onDismiss: () -> Unit, onConfirm: suspend (String) -> Unit) {
+    var reason by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(note)
+                Field("Reason", reason, { reason = it }, hint = hint)
+                FormError(error)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy && reason.trim().length >= 2,
+                onClick = {
+                    busy = true
+                    scope.launch { try { onConfirm(reason.trim()) } catch (e: AppException) { error = e.message } finally { busy = false } }
+                },
+            ) { Text(action, color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Back") } },
+    )
 }
 
 @Composable

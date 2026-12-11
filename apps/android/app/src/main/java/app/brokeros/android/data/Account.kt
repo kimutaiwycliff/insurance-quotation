@@ -51,6 +51,9 @@ data class SubscriptionPayment(
     val receipt: String? = null,
     @SerialName("result_desc") val resultDesc: String? = null,
     @SerialName("period_end") val periodEnd: String? = null,
+    @SerialName("period_start") val periodStart: String? = null,
+    @SerialName("billing_cycle") val billingCycle: String = "",
+    @SerialName("created_at") val createdAt: String = "",
 )
 
 suspend fun BrokerApi.subscription(): Subscription = get("/subscription")
@@ -58,6 +61,8 @@ suspend fun BrokerApi.subscription(): Subscription = get("/subscription")
 suspend fun BrokerApi.plans(): List<Plan> = get("/subscription/plans")
 
 suspend fun BrokerApi.checkout(input: Checkout): SubscriptionPayment = post("/subscription/checkout", input)
+
+suspend fun BrokerApi.subscriptionPayments(): List<SubscriptionPayment> = get("/subscription/payments")
 
 suspend fun BrokerApi.subscriptionPayment(id: String): SubscriptionPayment = get("/subscription/payments/$id")
 
