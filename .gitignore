@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+# Private keys and certificates (SSH keys such as server .pem files)
+*.pem
+*.key
 compose.override.yaml
 
 # Python
